@@ -3,8 +3,6 @@ param(
     [string]$Root = $PSScriptRoot
 )
 
-Add-Type -AssemblyName System.Net.HttpListener -ErrorAction SilentlyContinue
-
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()
@@ -26,11 +24,17 @@ $mimeTypes = @{
     ".woff2"= "font/woff2"
 }
 
-try {
-    while ($listener.IsListening) {
+while ($listener.IsListening) {
+    try {
         $context = $listener.GetContext()
+    } catch {
+        continue
+    }
+
+    try {
         $request = $context.Request
         $response = $context.Response
+        $response.KeepAlive = $false
 
         $path = $request.Url.LocalPath
         if ($path -eq "/") { $path = "/index.html" }
@@ -45,12 +49,14 @@ try {
             $response.ContentLength64 = $bytes.Length
             $response.OutputStream.Write($bytes, 0, $bytes.Length)
         } else {
-            $response.StatusCode = 404
             $notFound = [System.Text.Encoding]::UTF8.GetBytes("404 Not Found: $path")
+            $response.StatusCode = 404
+            $response.ContentLength64 = $notFound.Length
             $response.OutputStream.Write($notFound, 0, $notFound.Length)
         }
-        $response.OutputStream.Close()
+    } catch {
+        Write-Host "Request error: $_"
+    } finally {
+        try { $context.Response.OutputStream.Close() } catch {}
     }
-} finally {
-    $listener.Stop()
 }
